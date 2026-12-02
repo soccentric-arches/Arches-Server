@@ -1,7 +1,7 @@
 # Makefile for Arches-Server
 # x86 (Docker) only. The Docker image is built once via `make docker`.
 
-.DEFAULT_GOAL := help
+.DEFAULT_GOAL := all
 
 .PHONY: build test run clean docker shell fmt format lint cppcheck help
 
@@ -117,3 +117,6 @@ help: ## Show this help
 	@printf '  Usage: make <target>\n\n'
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z0-9_.\/-]+:.*?## / { printf "    \033[36m%-24s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 	@printf '\n'
+
+# Default target: Docker build
+all: build
