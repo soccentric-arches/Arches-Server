@@ -17,7 +17,9 @@ DOCKER_SRC_DIR := /workspace/Arches-Server
 DOCKER_HAL_DIR := /workspace/Arches-HAL
 BUILD_DIR      := build/docker
 
-DOCKER_RUN := docker run --rm -t --init --platform linux/amd64 \
+# Only ask for a TTY when there is one, so CI/basecamp runs work unattended.
+DOCKER_TTY := $(shell [ -t 0 ] && echo -t)
+DOCKER_RUN := docker run --rm $(DOCKER_TTY) --init --platform linux/amd64 \
 	-v $(Arches_ROOT):/workspace \
 	-v ccache-arches-server:/home/arches/.ccache \
 	$(DOCKER_IMAGE) bash -c
@@ -29,7 +31,7 @@ DOCKER_RUN := docker run --rm -t --init --platform linux/amd64 \
 docker: ## Build the Docker image (x86) if it does not exist
 	@if ! docker image inspect $(DOCKER_IMAGE) >/dev/null 2>&1; then \
 		echo "Building Docker image $(DOCKER_IMAGE) (x86 Ubuntu)..."; \
-		make -C docker build-server IMAGE_NAME=$(DOCKER_IMAGE); \
+		$(MAKE) -C docker build-server IMAGE_NAME=$(DOCKER_IMAGE); \
 	else \
 		echo "Docker image $(DOCKER_IMAGE) already exists."; \
 	fi
@@ -120,3 +122,25 @@ help: ## Show this help
 
 # Default target: Docker build
 all: build
+
+# Host prerequisites. Never uses sudo: Docker must already be installed and
+# the current user must be in the docker group. Everything else (buildx,
+# emulation, toolchains) is fetched through Docker into $$HOME.
+.PHONY: setup docker-install
+setup: docker-install ## Prepare host: Docker access, buildx, emulation (no sudo)
+	@docker buildx version >/dev/null 2>&1 || { \
+		echo "Installing docker buildx plugin into $$HOME/.docker/cli-plugins..."; \
+		mkdir -p "$$HOME/.docker/cli-plugins" && \
+		c=$$(docker create docker/buildx-bin /buildx) && \
+		docker cp "$$c:/buildx" "$$HOME/.docker/cli-plugins/docker-buildx" && \
+		docker rm "$$c" >/dev/null; }
+	@[ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ] || docker run --privileged --rm tonistiigi/binfmt --install arm64
+	@[ -d ../Arches-HAL ] || { echo "Fetching soccentric-arches/Arches-HAL into ../Arches-HAL..."; \
+		if command -v git >/dev/null 2>&1; then git clone --depth 1 https://github.com/soccentric-arches/Arches-HAL.git ../Arches-HAL; \
+		else mkdir -p ../Arches-HAL && { curl -fsSL https://github.com/soccentric-arches/Arches-HAL/archive/HEAD.tar.gz 2>/dev/null || \
+		     wget -qO- https://github.com/soccentric-arches/Arches-HAL/archive/HEAD.tar.gz; } | tar xz --strip-components=1 -C ../Arches-HAL; fi; }
+	@echo "Host is ready."
+
+docker-install: ## Verify Docker is installed and usable without sudo
+	@command -v docker >/dev/null 2>&1 || { echo "ERROR: Docker is not installed. Ask an admin to install it and add $$(id -un) to the docker group."; exit 1; }
+	@docker info >/dev/null 2>&1 || { echo "ERROR: cannot reach the Docker daemon as $$(id -un). Add this user to the docker group."; exit 1; }
